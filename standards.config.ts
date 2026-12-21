@@ -36,12 +36,13 @@ export const REPOS: RepoStandard[] = [
   { name: 'aoe2-db', automerge: 'minor' },
   { name: 'tarot-score', automerge: 'minor' },
   { name: 'OpenTemplate', automerge: 'minor' },
+  { name: 'anniv-clemence', automerge: 'minor' },
   { name: 'gresse.io', automerge: 'minor', ignore: { npm: [ASTRO_CHECK] } },
   { name: 'hugo.gresse.io', automerge: 'minor', ignore: { npm: [ASTRO_CHECK] } },
-  // No smoke test yet: a green pull request proves too little for an unattended deploy.
+  // Unpinned `latest` dependency and no image scan: a green pull request proves too little for an unattended deploy.
   { name: 'alphaclaw-openclaw-coolify', automerge: 'none' },
-  { name: 'anniv-clemence', automerge: 'none' },
   {
+    // CI only validates the compose file: nothing proves the stack still boots or migrates.
     name: 'coolify-plausible',
     automerge: 'none',
     ignore: { 'docker-compose': [DATABASE_MAJOR('postgres'), DATABASE_MAJOR('clickhouse/clickhouse-server')] },
