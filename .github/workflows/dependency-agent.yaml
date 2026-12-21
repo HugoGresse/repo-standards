@@ -1,0 +1,178 @@
+name: dependency-agent
+
+on:
+  workflow_call:
+    inputs:
+      pull-request:
+        description: Number of the Dependabot pull request to repair or review.
+        type: number
+        required: true
+      policy:
+        type: string
+        default: minor
+      minimum-checks:
+        type: number
+        default: 2
+      model:
+        description: OpenCode model id, provider prefix included.
+        type: string
+        default: openrouter/anthropic/claude-sonnet-5.5
+    secrets:
+      OPENROUTER_API_KEY:
+        required: false
+      UPDATE_BOT_TOKEN:
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: dependency-agent-${{ inputs.pull-request }}
+  cancel-in-progress: true
+
+env:
+  GH_REPO: ${{ github.repository }}
+  PR: ${{ inputs.pull-request }}
+  OPENCODE_VERSION: 2.6.6
+
+jobs:
+  fix:
+    name: repair or review the update
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+      checks: read
+    steps:
+      - name: check that the agent is configured
+        id: configured
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          UPDATE_BOT_TOKEN: ${{ secrets.UPDATE_BOT_TOKEN }}
+        run: |
+          if [ -n "$OPENROUTER_API_KEY" ] && [ -n "$UPDATE_BOT_TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Update agent skipped: the OPENROUTER_API_KEY and UPDATE_BOT_TOKEN secrets are not both set."
+          fi
+
+      - name: read the pull request
+        id: pr
+        if: steps.configured.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr view "$PR" --json author,headRefName,state > pr.json
+          test "$(jq --raw-output '.author.login' pr.json)" = "app/dependabot"
+          test "$(jq --raw-output '.state' pr.json)" = "OPEN"
+          echo "branch=$(jq --raw-output '.headRefName' pr.json)" >> "$GITHUB_OUTPUT"
+
+      - name: check out the pull request branch
+        if: steps.configured.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.branch }}
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: check out the shared automation
+        if: steps.configured.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: HugoGresse/repo-standards
+          ref: main
+          path: standards
+          persist-credentials: false
+
+      - name: set up Bun
+        if: steps.configured.outputs.ready == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: standards/package.json
+
+      - name: gather the failing checks for the agent
+        if: steps.configured.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr edit "$PR" --add-label agent-attempted
+          {
+            echo "# Pull request #$PR"
+            gh pr view "$PR" --json title,body --jq '"## " + .title + "\n\n" + .body'
+            echo
+            echo "# Checks"
+            gh pr checks "$PR" || true
+            sha="$(git -C repo rev-parse HEAD)"
+            gh run list --commit "$sha" --status failure --json databaseId,name --jq '.[] | "\(.databaseId) \(.name)"' > failed-runs.txt
+            while read -r run name; do
+              echo
+              echo "# Failing workflow: $name (last 250 log lines)"
+              gh run view "$run" --log-failed > run.log || true
+              tail -n 250 run.log | cut -f 3- | cut -c 30-
+            done < failed-runs.txt
+          } > repo/.agent-context.md
+
+      - name: install OpenCode with its guardrails
+        if: steps.configured.outputs.ready == 'true'
+        run: |
+          npm install --global "@opencode/cli@$OPENCODE_VERSION"
+          mkdir -p "$HOME/.config/opencode"
+          cp standards/agent/opencode.jsonc "$HOME/.config/opencode/opencode.jsonc"
+
+      # The only secret in this step is the model key: no GitHub credentials, and the checkout
+      # kept none, so the agent cannot push or merge.
+      - name: let the agent work
+        if: steps.configured.outputs.ready == 'true'
+        working-directory: repo
+        timeout-minutes: 40
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          MODEL: ${{ inputs.model }}
+        run: opencode run --standalone --auto --archived --model "$MODEL" "$(cat ../standards/agent/prompt.md)"
+
+      - name: publish the agent's work
+        id: publish
+        if: steps.configured.outputs.ready == 'true'
+        working-directory: repo
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_BOT_TOKEN }}
+          BRANCH: ${{ steps.pr.outputs.branch }}
+        run: |
+          rm -f .agent-context.md
+          if [ -f .agent-report.md ]; then mv .agent-report.md ../report.md; else echo "VERDICT: reject" > ../report.md; echo "The agent wrote no report." >> ../report.md; fi
+          git checkout -- .github 2>/dev/null || true
+          git clean --force --quiet -d .github
+          verdict="$(head -n 1 ../report.md)"
+
+          pushed=false
+          if [ -n "$(git status --porcelain)" ]; then
+            git add --all
+            reviewable="$(git diff --cached --numstat -- . ':(exclude)*lock*' ':(exclude)*.lock' | awk '{ total += $1 + $2 } END { print total + 0 }')"
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit --quiet --message "Fix the dependency update" --message "Changes made by the update agent, see the pull request comment."
+            git push --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" "HEAD:${BRANCH}"
+            pushed=true
+            if [ "$reviewable" -gt 300 ]; then
+              gh pr edit "$PR" --add-label needs-manual-merge
+              echo "Large change ($reviewable lines outside lockfiles): held for a person." >> ../report.md
+            fi
+          fi
+          echo "pushed=$pushed" >> "$GITHUB_OUTPUT"
+
+          gh pr comment "$PR" --body-file ../report.md
+          if [ "$verdict" = "VERDICT: approve" ]; then gh pr edit "$PR" --add-label agent-approved; fi
+
+      # When the agent pushed, the pull request's own checks and auto-merge run again. When it
+      # only reviewed, nothing else would re-evaluate the pull request, so do it here.
+      - name: merge when the review was the only thing missing
+        if: steps.configured.outputs.ready == 'true' && steps.publish.outputs.pushed == 'false'
+        working-directory: standards
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_BOT_TOKEN }}
+          POLICY: ${{ inputs.policy }}
+          MINIMUM_CHECKS: ${{ inputs.minimum-checks }}
+          AGENT: disabled
+        run: bun src/automerge.ts

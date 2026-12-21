@@ -1,5 +1,5 @@
 import { appendFile } from 'node:fs/promises'
-import { decide, judgeChecks, otherChecks, supersededBy, type CheckRun, type ChecksVerdict, type Decision, type Policy } from './decision.ts'
+import { decide, judgeChecks, otherChecks, shouldCallAgent, supersededBy, type CheckRun, type ChecksVerdict, type Decision, type Policy } from './decision.ts'
 import { GhError, gh, ghJson } from './gh.ts'
 import { highestLevel, parseUpdates, type Update } from './updates.ts'
 
@@ -85,13 +85,24 @@ const report = async (updates: Update[], level: string, checks: ChecksVerdict, o
 const pullRequest = await readPullRequest()
 const closed = await closeSuperseded(pullRequest)
 const checks: ChecksVerdict = policy === 'none' ? { state: 'pending', failed: [], total: 0 } : await waitForChecks(pullRequest.headRefOid)
-const updates = parseUpdates(pullRequest.body)
+// Labels can change while the checks run (a review recorded as `agent-approved`): read them last.
+const settled = await readPullRequest()
+if (settled.headRefOid !== pullRequest.headRefOid) {
+  console.log('New commits arrived while waiting: the run for those commits decides.')
+  process.exit(0)
+}
+const updates = parseUpdates(settled.body)
 const level = highestLevel(updates)
-const labels = pullRequest.labels.map((label) => label.name)
+const labels = settled.labels.map((label) => label.name)
 const decision = decide({ policy, level, checks, labels, minimumChecks })
 const outcome = decision.action === 'merge' ? await merge(pullRequest) : decision
 
 if (outcome.action === 'hold' && outcome.label) {
   await gh(['pr', 'edit', pullRequestNumber, '--add-label', outcome.label]).catch((error: unknown) => console.warn(String(error)))
+}
+if (process.env.AGENT !== 'disabled' && shouldCallAgent(outcome, labels)) {
+  await gh(['workflow', 'run', 'dependencies-agent.yaml', '-f', `pull-request=${pullRequestNumber}`])
+    .then(() => console.log('Update agent started.'))
+    .catch((error: unknown) => console.warn(`Update agent not started: ${String(error)}`))
 }
 await report(updates, level, checks, outcome, closed)

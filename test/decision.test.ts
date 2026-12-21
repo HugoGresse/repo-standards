@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { decide, judgeChecks, otherChecks, supersededBy, type CheckRun, type ChecksVerdict } from '../src/decision.ts'
+import { decide, judgeChecks, otherChecks, shouldCallAgent, supersededBy, type CheckRun, type ChecksVerdict } from '../src/decision.ts'
 
 const check = (name: string, conclusion: string | null, status = 'completed', runId = '1'): CheckRun => ({
   name,
@@ -50,4 +50,21 @@ describe('supersededBy', () => {
     expect(supersededBy({ number: 5, headRefName: 'dependabot/dependencies-bbbbbbbbbb' }, open)).toEqual([2, 3]))
   test('a single-dependency security update supersedes nothing', () =>
     expect(supersededBy({ number: 5, headRefName: 'dependabot/npm_and_yarn/x-1.0.0' }, open)).toEqual([]))
+})
+
+describe('agent hand-over', () => {
+  const failing = decide({ policy: 'minor', level: 'patch', labels: [], minimumChecks: 2, checks: { state: 'failed', failed: ['build'], total: 3 } })
+  test('a failing or major update calls the agent once', () => {
+    expect(shouldCallAgent(failing, [])).toBe(true)
+    expect(shouldCallAgent(failing, ['agent-attempted'])).toBe(false)
+  })
+  test('a merge or a plain hold does not', () => {
+    expect(shouldCallAgent({ action: 'merge' }, [])).toBe(false)
+    expect(shouldCallAgent({ action: 'hold', label: 'needs-manual-merge', reason: '' }, [])).toBe(false)
+  })
+  test('needs-manual-merge blocks even a green, approved update', () =>
+    expect(decide({ policy: 'all', level: 'patch', labels: ['needs-manual-merge', 'agent-approved'], minimumChecks: 2, checks: passed })).toMatchObject({
+      action: 'hold',
+      label: null,
+    }))
 })

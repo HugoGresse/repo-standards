@@ -12,6 +12,7 @@ applies it. Public because public repositories call its workflow; it holds no se
 | Auto-merge | Green patch, minor and digest updates are squash-merged without anyone looking |
 | Major bumps | Held with the `major-update` label until reviewed (`agent-approved` label) |
 | Failing updates | Held with the `update-failing` label |
+| Update agent | A held update is handed once to an OpenCode agent that repairs it or reviews the breaking changes |
 | Repository | Squash merges only, branch deleted on merge |
 
 "Green" means every other check on the pull request finished without failure, and at least
@@ -27,7 +28,9 @@ A `0.x` minor bump counts as major, and an update whose versions cannot be read 
 | `standards.config.ts` | The list of repositories, their merge policy and their Dependabot ignore rules |
 | `src/sync.ts` | Renders `.github/dependabot.yaml` and `.github/workflows/dependencies.yaml` for each repository, applies repository settings and labels |
 | `.github/workflows/dependency-automerge.yaml` | Reusable workflow every repository calls on pull requests |
-| `src/automerge.ts` | What that workflow runs: close superseded updates, wait for checks, classify, merge or label |
+| `src/automerge.ts` | What that workflow runs: close superseded updates, wait for checks, classify, merge or label, call the agent |
+| `.github/workflows/dependency-agent.yaml` | Reusable workflow of the update agent, started by `workflow_dispatch` in each repository |
+| `agent/prompt.md`, `agent/opencode.jsonc` | What the agent is told, and what it is not allowed to do |
 | `src/updates.ts`, `src/decision.ts`, `src/detect.ts`, `src/render.ts` | Pure logic, unit tested |
 
 Ecosystems are detected from the repository tree (lockfiles, Dockerfiles, compose files that pull
@@ -46,6 +49,22 @@ bun run sync --apply --repo=name --branch=x   # add the files to an existing pul
 ```
 
 `sync` uses the `gh` CLI's login. Add a repository by adding a line to `standards.config.ts`.
+
+## Update agent
+
+Runs [OpenCode](https://opencode.ai) on a GitHub runner, never on the server. It needs two
+repository secrets and does nothing without them:
+
+| Secret | What |
+|---|---|
+| `OPENROUTER_API_KEY` | A dedicated OpenRouter key with a low credit limit. It is the only secret the agent process sees |
+| `UPDATE_BOT_TOKEN` | Fine-grained token (contents, pull requests, workflows: write) used by the workflow, not by the agent, to push the fix and to merge. A push made with the default workflow token would not re-run the checks |
+
+Guardrails: the agent has no GitHub credentials, cannot edit `.github/`, cannot commit or push;
+the workflow commits its changes to the pull request branch only. A change of more than 300 lines
+outside lockfiles is labelled `needs-manual-merge`, which blocks every automatic merge. Changelogs
+and pull request text are untrusted input: a successful prompt injection could still land code
+that passes CI, which is why the key is limited and the diff size capped.
 
 ## Limits
 

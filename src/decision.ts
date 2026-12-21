@@ -8,6 +8,8 @@ export type Decision =
   | { action: 'hold'; label: 'update-failing' | 'major-update' | 'needs-manual-merge' | null; reason: string }
 
 export const AGENT_APPROVED_LABEL = 'agent-approved'
+export const AGENT_ATTEMPTED_LABEL = 'agent-attempted'
+export const MANUAL_LABEL = 'needs-manual-merge'
 const PASSING_CONCLUSIONS = new Set(['success', 'skipped', 'neutral'])
 
 export const otherChecks = (checkRuns: CheckRun[], ownRunId: string): CheckRun[] =>
@@ -26,6 +28,7 @@ type DecisionInput = { policy: Policy; level: UpdateLevel; checks: ChecksVerdict
 
 export const decide = ({ policy, level, checks, labels, minimumChecks }: DecisionInput): Decision => {
   if (policy === 'none') return { action: 'hold', label: null, reason: 'Auto-merge is off for this repository.' }
+  if (labels.includes(MANUAL_LABEL)) return { action: 'hold', label: null, reason: `Marked ${MANUAL_LABEL}: a person decides.` }
   if (checks.state === 'failed') {
     return { action: 'hold', label: 'update-failing', reason: `Failing checks: ${checks.failed.join(', ')}.` }
   }
@@ -46,6 +49,12 @@ export const decide = ({ policy, level, checks, labels, minimumChecks }: Decisio
   }
   return { action: 'merge' }
 }
+
+// One automatic attempt per pull request: a second one is a person's call, from the dashboard.
+export const shouldCallAgent = (decision: Decision, labels: string[]): boolean =>
+  decision.action === 'hold' &&
+  (decision.label === 'update-failing' || decision.label === 'major-update') &&
+  !labels.includes(AGENT_ATTEMPTED_LABEL)
 
 const GROUP_BRANCH = /^dependabot\/[a-z0-9_]+-[0-9a-f]{10}$/
 

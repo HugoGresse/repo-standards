@@ -19,6 +19,7 @@ export const LABELS = [
   { name: 'update-failing', color: 'd93f0b', description: 'Dependency update whose checks fail' },
   { name: 'needs-manual-merge', color: 'fbca04', description: 'Update that automation is not allowed to merge' },
   { name: 'agent-approved', color: '0e8a16', description: 'Breaking changes reviewed by the update agent' },
+  { name: 'agent-attempted', color: 'c5def5', description: 'The update agent already worked on this pull request' },
 ]
 
 const ASTRO_CHECK = { dependency: 'typescript', versions: ['>=7'], why: '`astro check` rejects TypeScript 7; @astrojs/check peers on ^5 || ^6.' }
