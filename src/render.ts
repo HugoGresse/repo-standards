@@ -102,7 +102,8 @@ export const renderAgentWorkflow = (policy: Policy, minimumChecks: number): stri
     '    # A branch reference on purpose: the agent and its guardrails are maintained in one place.',
     '    uses: HugoGresse/repo-standards/.github/workflows/dependency-agent.yaml@main',
     '    with:',
-    '      pull-request: ${{ inputs.pull-request }}',
+    // A dispatch input reaches a called workflow as text, whatever its declared type.
+    '      pull-request: ${{ fromJSON(inputs.pull-request) }}',
     `      policy: ${policy}`,
     `      minimum-checks: ${minimumChecks}`,
     '    secrets:',
