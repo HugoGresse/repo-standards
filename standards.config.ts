@@ -29,6 +29,8 @@ const DATABASE_MAJOR = (dependency: string) => ({
   why: 'A major bump of a database image needs a data migration, never a blind merge.',
 })
 
+const ODD_NODE = { dependency: 'node', versions: ['25.x'], why: 'Odd Node releases are short-lived and not supported by several dependencies.' }
+
 export const REPOS: RepoStandard[] = [
   { name: 'repo-standards', automerge: 'minor' },
   { name: 'coolify-dashboard', automerge: 'minor' },
@@ -36,7 +38,17 @@ export const REPOS: RepoStandard[] = [
   { name: 'kindle-dash', automerge: 'minor' },
   { name: 'aoe2-db', automerge: 'minor' },
   { name: 'tarot-score', automerge: 'minor' },
-  { name: 'OpenTemplate', automerge: 'minor' },
+  {
+    name: 'OpenTemplate',
+    automerge: 'minor',
+    ignore: {
+      npm: [
+        { dependency: 'typescript', versions: ['>=6.1'], why: 'typescript-eslint 8 peers on TypeScript <6.1.' },
+        { dependency: 'satori', versions: ['>=0.13'], why: 'Satori changed its layout engine and CSS defaults: stored templates render differently. Needs a planned migration.' },
+      ],
+      docker: [ODD_NODE],
+    },
+  },
   { name: 'anniv-clemence', automerge: 'minor' },
   { name: 'gresse.io', automerge: 'minor', ignore: { npm: [ASTRO_CHECK] } },
   { name: 'hugo.gresse.io', automerge: 'minor', ignore: { npm: [ASTRO_CHECK] } },
@@ -44,7 +56,8 @@ export const REPOS: RepoStandard[] = [
   {
     name: 'alphaclaw-openclaw-coolify',
     automerge: 'none',
-    ignore: { docker: [{ dependency: 'node', versions: ['25.x'], why: 'AlphaClaw refuses odd Node releases: it requires >=24.16 <25 or >=26.1.' }] },
+    // AlphaClaw itself refuses to install on them: it requires >=24.16 <25 or >=26.1.
+    ignore: { docker: [ODD_NODE] },
   },
   {
     // CI only validates the compose file: nothing proves the stack still boots or migrates.
