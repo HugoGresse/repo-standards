@@ -1,0 +1,52 @@
+name: dependency-automerge
+
+on:
+  workflow_call:
+    inputs:
+      policy:
+        description: "minor: merge green patch and minor updates. all: merge any green update. none: never merge."
+        type: string
+        default: minor
+      minimum-checks:
+        description: Successful checks required, besides this one, before an unattended merge.
+        type: number
+        default: 2
+
+permissions: {}
+
+concurrency:
+  group: dependency-automerge-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  merge:
+    name: merge when green
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+      actions: write
+    steps:
+      - name: check out the shared automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: HugoGresse/repo-standards
+          ref: main
+          persist-credentials: false
+
+      - name: set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - name: wait for the checks, then merge or hand over
+        run: bun src/automerge.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          POLICY: ${{ inputs.policy }}
+          MINIMUM_CHECKS: ${{ inputs.minimum-checks }}

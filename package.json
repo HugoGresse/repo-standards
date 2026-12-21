@@ -1,0 +1,17 @@
+{
+  "name": "repo-standards",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "bun src/sync.ts",
+    "automerge": "bun src/automerge.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "typescript": "7.1.2"
+  },
+  "packageManager": "bun@1.5.0"
+}
