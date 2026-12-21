@@ -41,7 +41,11 @@ export const REPOS: RepoStandard[] = [
   { name: 'gresse.io', automerge: 'minor', ignore: { npm: [ASTRO_CHECK] } },
   { name: 'hugo.gresse.io', automerge: 'minor', ignore: { npm: [ASTRO_CHECK] } },
   // Unpinned `latest` dependency and no image scan: a green pull request proves too little for an unattended deploy.
-  { name: 'alphaclaw-openclaw-coolify', automerge: 'none' },
+  {
+    name: 'alphaclaw-openclaw-coolify',
+    automerge: 'none',
+    ignore: { docker: [{ dependency: 'node', versions: ['25.x'], why: 'AlphaClaw refuses odd Node releases: it requires >=24.16 <25 or >=26.1.' }] },
+  },
   {
     // CI only validates the compose file: nothing proves the stack still boots or migrates.
     name: 'coolify-plausible',
