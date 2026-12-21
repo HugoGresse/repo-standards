@@ -42,6 +42,7 @@ bun run sync                     # dry run: what would change, per repository
 bun run sync --show --repo=name  # print the rendered files
 bun run sync --apply             # commit to each default branch and apply settings
 bun run sync --apply --pr        # same through a pull request
+bun run sync --apply --repo=name --branch=x   # add the files to an existing pull request branch
 ```
 
 `sync` uses the `gh` CLI's login. Add a repository by adding a line to `standards.config.ts`.

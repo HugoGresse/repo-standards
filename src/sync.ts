@@ -20,7 +20,10 @@ type FileChange = { path: string; content: string | null }
 const args = new Set(Bun.argv.slice(2))
 const apply = args.has('--apply')
 const viaPullRequest = args.has('--pr')
-const only = Bun.argv.find((arg) => arg.startsWith('--repo='))?.slice('--repo='.length)
+const option = (name: string): string | undefined => Bun.argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3)
+const only = option('repo')
+// Commit onto an existing branch (an open pull request) instead of the default one: one deploy instead of two.
+const targetBranch = option('branch')
 
 const readFile = (repo: string, path: string, ref: string): Promise<string | null> =>
   gh(['api', `repos/${repo}/contents/${path}?ref=${ref}`, '-H', 'Accept: application/vnd.github.raw']).catch(() => null)
@@ -77,7 +80,7 @@ const applySettings = async (repo: string): Promise<void> => {
 
 for (const standard of REPOS.filter((entry) => !only || entry.name === only)) {
   const repo = `${OWNER}/${standard.name}`
-  const branch = (await api<{ default_branch: string }>('GET', `repos/${repo}`)).default_branch
+  const branch = targetBranch ?? (await api<{ default_branch: string }>('GET', `repos/${repo}`)).default_branch
   const changes = await desiredFiles(standard, repo, branch)
   const summary = changes.length === 0 ? 'files up to date' : changes.map((change) => `${change.content === null ? 'delete' : 'write'} ${change.path}`).join(', ')
   if (!apply) {
