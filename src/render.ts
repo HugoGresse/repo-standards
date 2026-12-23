@@ -31,6 +31,13 @@ const renderEntry = (entry: EcosystemEntry, ignore: IgnoreRule[]): string =>
     ...(ignore.length > 0 ? [renderIgnore(ignore)] : []),
   ].join('\n')
 
+// `npm` rules are about the package, not the tool that installs it: they follow a repository
+// that moves its lockfile to Bun instead of silently lapsing.
+export const ignoreRulesFor = (ecosystem: Ecosystem, ignore: IgnoreRules): IgnoreRule[] => [
+  ...(ignore[ecosystem] ?? []),
+  ...(ecosystem === 'bun' ? (ignore.npm ?? []) : []),
+]
+
 export const renderDependabot = (entries: EcosystemEntry[], schedule: Schedule, ignore: IgnoreRules): string =>
   [
     HEADER,
@@ -45,7 +52,7 @@ export const renderDependabot = (entries: EcosystemEntry[], schedule: Schedule, 
     `      timezone: ${schedule.timezone}`,
     '',
     'updates:',
-    entries.map((entry) => renderEntry(entry, ignore[entry.ecosystem] ?? [])).join('\n\n'),
+    entries.map((entry) => renderEntry(entry, ignoreRulesFor(entry.ecosystem, ignore))).join('\n\n'),
     '',
   ].join('\n')
 

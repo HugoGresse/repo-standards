@@ -70,6 +70,8 @@ export const REPOS: RepoStandard[] = [
     automerge: 'none',
     excludePaths: ['legacy-coolify3/'],
     ignore: {
+      // The clement.gresse.io site (Astro, Bun) lives in wordpress/clement.gresse.io.
+      npm: [ASTRO_CHECK],
       'docker-compose': [
         { dependency: 'webdevops/php-nginx', updateTypes: ['major', 'minor'], why: 'A PHP version change breaks WordPress plugins: only digest refreshes.' },
       ],

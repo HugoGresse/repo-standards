@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { detectEcosystems, pullsRegistryImage, relevantPaths } from '../src/detect.ts'
-import { renderCallerWorkflow, renderDependabot } from '../src/render.ts'
+import { ignoreRulesFor, renderCallerWorkflow, renderDependabot } from '../src/render.ts'
 
 const SCHEDULE = { interval: 'weekly', day: 'monday', time: '05:00', timezone: 'Europe/Paris' }
 
@@ -39,6 +39,28 @@ describe('renderDependabot', () => {
     expect(parsed.updates[1].directories).toEqual(['/a', '/b'])
     expect(parsed.updates[0].ignore).toEqual([{ 'dependency-name': 'typescript', versions: ['>=7'] }])
     expect(parsed.updates[1].ignore).toEqual([{ 'dependency-name': 'postgres', 'update-types': ['version-update:semver-major'] }])
+  })
+})
+
+describe('ignoreRulesFor', () => {
+  const typescript = { dependency: 'typescript', versions: ['>=7'], why: 'astro check' }
+  const bunOnly = { dependency: 'elysia', versions: ['>=2'], why: 'bun only' }
+  const node = { dependency: 'node', versions: ['25.x'], why: 'odd release' }
+
+  test('keeps npm rules when a repository installs its packages with Bun', () => {
+    expect(ignoreRulesFor('bun', { npm: [typescript] })).toEqual([typescript])
+    expect(ignoreRulesFor('bun', { npm: [typescript], bun: [bunOnly] })).toEqual([bunOnly, typescript])
+  })
+
+  test('does not leak rules between unrelated ecosystems', () => {
+    expect(ignoreRulesFor('npm', { bun: [bunOnly], docker: [node] })).toEqual([])
+    expect(ignoreRulesFor('docker', { npm: [typescript], docker: [node] })).toEqual([node])
+  })
+
+  test('reaches the rendered file', () => {
+    const rendered = renderDependabot([{ ecosystem: 'bun', directories: ['/site'] }], SCHEDULE, { npm: [typescript] })
+    const parsed = Bun.YAML.parse(rendered) as Record<string, any>
+    expect(parsed.updates[0].ignore).toEqual([{ 'dependency-name': 'typescript', versions: ['>=7'] }])
   })
 })
 
